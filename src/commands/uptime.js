@@ -1,4 +1,4 @@
-const { SlashCommandBuilder, EmbedBuilder } = require('discord.js');
+const { SlashCommandBuilder, EmbedBuilder, MessageFlags } = require('discord.js');
 
 module.exports = {
     data: new SlashCommandBuilder().setName('uptime').setDescription("Displays the bot's uptime."),
@@ -13,6 +13,6 @@ module.exports = {
 
         const embed = new EmbedBuilder().setColor('Orange').setTitle('⏰ Uptime:').setDescription(`${uptime}`);
 
-        await interaction.reply({ embeds: [embed], ephemeral: true });
+        await interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral });
     },
 };

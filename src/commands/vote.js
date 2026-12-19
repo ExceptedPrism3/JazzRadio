@@ -1,4 +1,4 @@
-const { SlashCommandBuilder, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
+const { SlashCommandBuilder, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags } = require('discord.js');
 
 module.exports = {
     data: new SlashCommandBuilder().setName('vote').setDescription('Provides a link to vote for the bot.'),
@@ -6,7 +6,7 @@ module.exports = {
         const embed = new EmbedBuilder()
             .setColor('Orange')
             .setTitle(':heart: Vote for the Bot')
-            .setDescription(':arrow_forward: Tog.gg **|** :arrow_forward: Invite to your Server')
+            .setDescription(':arrow_forward: Top.gg **|** :arrow_forward: Invite to your Server')
             .setFooter({ text: 'Your support is greatly appreciated!' });
 
         const row = new ActionRowBuilder()
@@ -25,6 +25,6 @@ module.exports = {
                     .setEmoji('➕'),
             );
 
-        await interaction.reply({ embeds: [embed], components: [row], ephemeral: true });
+        await interaction.reply({ embeds: [embed], components: [row], flags: MessageFlags.Ephemeral });
     },
 };

@@ -1,11 +1,26 @@
-const { SlashCommandBuilder, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
+const {
+    SlashCommandBuilder,
+    EmbedBuilder,
+    ActionRowBuilder,
+    ButtonBuilder,
+    ButtonStyle,
+    PermissionsBitField,
+    MessageFlags,
+} = require('discord.js');
 const { getPlayer, isPlayerActive, clearStalePlayer, createPlayer } = require('../utils/player');
 const logger = require('../utils/logger');
+
+const REQUIRED_VOICE_PERMS = [
+    PermissionsBitField.Flags.ViewChannel,
+    PermissionsBitField.Flags.Connect,
+    PermissionsBitField.Flags.Speak,
+];
 
 module.exports = {
     data: new SlashCommandBuilder().setName('play').setDescription('Plays the radio stream in the voice channel'),
     async execute(interaction) {
-        await interaction.deferReply({ flags: 64 });
+        await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+
         const channel = interaction.member.voice.channel;
         if (!channel) {
             const noChannelEmbed = new EmbedBuilder()
@@ -15,19 +30,33 @@ module.exports = {
             return interaction.editReply({ embeds: [noChannelEmbed] });
         }
 
-        let player = getPlayer(interaction.guild.id);
-        clearStalePlayer(interaction.guild.id);
-
-        if (player && isPlayerActive(interaction.guild.id)) {
-            const messageEmbed = new EmbedBuilder()
+        const botPerms = channel.permissionsFor(interaction.client.user);
+        if (!botPerms || !botPerms.has(REQUIRED_VOICE_PERMS)) {
+            const noPermsEmbed = new EmbedBuilder()
                 .setColor('#FF0000')
-                .setTitle('🚫 Error')
-                .setDescription('I am already playing music in a voice channel!');
+                .setTitle('🚫 Missing Permissions')
+                .setDescription('I need **View Channel**, **Connect**, and **Speak** permissions in that voice channel!');
+            return interaction.editReply({ embeds: [noPermsEmbed] });
+        }
+
+        clearStalePlayer(interaction.guild.id, interaction.guild);
+        const existing = getPlayer(interaction.guild.id);
+
+        if (existing && isPlayerActive(interaction.guild.id)) {
+            const sameChannel = existing.connection.joinConfig.channelId === channel.id;
+            const messageEmbed = new EmbedBuilder()
+                .setColor(sameChannel ? '#FFFF00' : '#FF0000')
+                .setTitle(sameChannel ? '⚠️ Already Playing' : '🚫 Error')
+                .setDescription(
+                    sameChannel
+                        ? 'I am already playing Jazz in this voice channel!'
+                        : 'I am already playing Jazz in another voice channel!',
+                );
             return interaction.editReply({ embeds: [messageEmbed] });
         }
 
         try {
-            player = await createPlayer(interaction.guild, channel.id);
+            await createPlayer(interaction.guild, channel.id);
         } catch (error) {
             logger.error('Error creating player:', error);
             const errorEmbed = new EmbedBuilder()
@@ -37,13 +66,10 @@ module.exports = {
             return interaction.editReply({ embeds: [errorEmbed] });
         }
 
-        // Don't wait for AudioPlayerStatus.Playing — with inputType 'unknown',
-        // ffmpeg probing can take longer than 5s on cold start. The connection
-        // being Ready (checked inside createPlayer) is enough to confirm success.
         const successEmbed = new EmbedBuilder()
             .setColor('#00FF00')
             .setTitle('✅ Now Playing')
-            .setDescription('The Jazz Radio stream is now playing! 🎷');
+            .setDescription('The Jazz Radio stream is now playing 24/7! 🎷');
 
         const stopButton = new ButtonBuilder()
             .setCustomId('stop_radio')

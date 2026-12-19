@@ -1,4 +1,4 @@
-const { SlashCommandBuilder, EmbedBuilder } = require('discord.js');
+const { SlashCommandBuilder, EmbedBuilder, MessageFlags } = require('discord.js');
 
 module.exports = {
     data: new SlashCommandBuilder().setName('help').setDescription('Displays all available commands.'),
@@ -18,6 +18,6 @@ module.exports = {
             )
             .setFooter({ text: 'Use /<command> to run any command.' });
 
-        await interaction.reply({ embeds: [helpEmbed], ephemeral: true });
+        await interaction.reply({ embeds: [helpEmbed], flags: MessageFlags.Ephemeral });
     },
 };

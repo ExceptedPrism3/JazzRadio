@@ -1,4 +1,4 @@
-const { SlashCommandBuilder, EmbedBuilder } = require('discord.js');
+const { SlashCommandBuilder, EmbedBuilder, MessageFlags } = require('discord.js');
 
 module.exports = {
     data: new SlashCommandBuilder().setName('info').setDescription('Displays information about the bot.'),
@@ -15,6 +15,6 @@ module.exports = {
             )
             .setFooter({ text: 'Thank you for using our bot!' });
 
-        await interaction.reply({ embeds: [infoEmbed], ephemeral: true });
+        await interaction.reply({ embeds: [infoEmbed], flags: MessageFlags.Ephemeral });
     },
 };

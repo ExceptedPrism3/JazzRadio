@@ -1,7 +1,14 @@
+const { PermissionsBitField } = require('discord.js');
 const { AudioPlayerStatus, VoiceConnectionStatus } = require('@discordjs/voice');
-const { getChannels } = require('./database');
-const { getPlayer, createPlayer, restartStream } = require('./player');
+const { getChannels, removeChannel } = require('./database');
+const { getPlayer, getAllPlayers, getSharedPlayerStatus, createPlayer, restartStream } = require('./player');
 const logger = require('./logger');
+
+const REQUIRED_VOICE_PERMS = [
+    PermissionsBitField.Flags.ViewChannel,
+    PermissionsBitField.Flags.Connect,
+    PermissionsBitField.Flags.Speak,
+];
 
 // Map of guildId -> { attempts: number, nextAttemptTime: number }
 const backoffMap = new Map();
@@ -9,9 +16,9 @@ const backoffMap = new Map();
 // Prevents overlapping watchdog runs
 let isRunning = false;
 
-function getBackoffDelay(attempts) {
-    // 5s, 10s, 20s, 40s, max 60s
-    return Math.min(60000, 5000 * Math.pow(2, attempts));
+function getBackoffDelay(attempts, maxMs = 10 * 60 * 1000) {
+    // 10s, 20s, 40s, 80s, 160s, ... capped at maxMs (default 10m; 30m for missing permissions)
+    return Math.min(maxMs, 10000 * Math.pow(2, Math.max(0, attempts - 1)));
 }
 
 async function checkGuild(client, guildId, channelId) {
@@ -28,7 +35,12 @@ async function checkGuild(client, guildId, channelId) {
             try {
                 guild = await client.guilds.fetch(guildId);
             } catch (err) {
-                // Temporary API failure or bot not in guild; do not delete from DB, back off
+                if (err.code === 10004) {
+                    logger.info(`Watchdog: Guild ${guildId} no longer exists or bot left; removing from DB.`);
+                    removeChannel(guildId);
+                    backoffMap.delete(guildId);
+                    return;
+                }
                 logger.warn(`Watchdog: Could not fetch guild ${guildId}: ${err.message}`);
                 backoff.attempts++;
                 backoff.nextAttemptTime = now + getBackoffDelay(backoff.attempts);
@@ -38,6 +50,44 @@ async function checkGuild(client, guildId, channelId) {
         }
 
         if (!guild) return;
+
+        let channel;
+        try {
+            channel = await guild.channels.fetch(channelId);
+        } catch (err) {
+            if (err.code === 10003) {
+                logger.info(`Watchdog: Channel ${channelId} in guild ${guildId} was deleted; removing from DB.`);
+                removeChannel(guildId);
+                backoffMap.delete(guildId);
+                return;
+            }
+            logger.warn(`Watchdog: Could not fetch channel ${channelId} in guild ${guildId}: ${err.message}`);
+            backoff.attempts++;
+            backoff.nextAttemptTime = now + getBackoffDelay(backoff.attempts);
+            backoffMap.set(guildId, backoff);
+            return;
+        }
+
+        if (!channel || !channel.isVoiceBased()) {
+            logger.info(`Watchdog: Channel ${channelId} in guild ${guildId} is missing or not voice; removing from DB.`);
+            removeChannel(guildId);
+            backoffMap.delete(guildId);
+            return;
+        }
+
+        // Check permissions before attempting to join so we don't hang for 45s on restricted channels
+        const botPerms = channel.permissionsFor(client.user);
+        if (!botPerms || !botPerms.has(REQUIRED_VOICE_PERMS)) {
+            if (backoff.attempts === 0) {
+                logger.warn(
+                    `Watchdog: Missing ViewChannel/Connect/Speak in ${guild.name} (${guildId}) #${channel.name}. Backing off.`,
+                );
+            }
+            backoff.attempts++;
+            backoff.nextAttemptTime = now + getBackoffDelay(backoff.attempts, 30 * 60 * 1000);
+            backoffMap.set(guildId, backoff);
+            return;
+        }
 
         const playerInstance = getPlayer(guildId);
         const me = guild.members.me || (await guild.members.fetchMe().catch(() => null));
@@ -66,15 +116,6 @@ async function checkGuild(client, guildId, channelId) {
             return;
         }
 
-        // Voice connection is ready; check if audio player is actively playing
-        if (playerInstance && playerInstance.player) {
-            const status = playerInstance.player.state.status;
-            if (status === AudioPlayerStatus.Idle || status === AudioPlayerStatus.AutoPaused) {
-                logger.warn(`Watchdog: Audio player in guild ${guildId} is ${status}. Restarting stream...`);
-                restartStream(guildId);
-            }
-        }
-
         // Guild is completely healthy, clear any backoff
         backoffMap.delete(guildId);
     } catch (error) {
@@ -89,7 +130,6 @@ async function runWatchdogCycle(client) {
     try {
         const channels = getChannels();
         if (!channels || channels.length === 0) {
-            isRunning = false;
             return;
         }
 
@@ -97,6 +137,15 @@ async function runWatchdogCycle(client) {
             await checkGuild(client, row.guild_id, row.channel_id);
             // Small pause between guilds to avoid burst rate limits
             await new Promise((resolve) => setTimeout(resolve, 2000));
+        }
+
+        // Check shared AudioPlayer health once per cycle
+        if (getAllPlayers().size > 0) {
+            const status = getSharedPlayerStatus();
+            if (status === AudioPlayerStatus.Idle || status === AudioPlayerStatus.AutoPaused) {
+                logger.warn(`Watchdog: Shared AudioPlayer is ${status}. Restarting stream...`);
+                restartStream();
+            }
         }
     } catch (error) {
         logger.error('Watchdog cycle encountered error:', error);
@@ -108,10 +157,10 @@ async function runWatchdogCycle(client) {
 function startWatchdog(client, intervalMs = 30000) {
     logger.info(`Starting Voice Watchdog supervisor (interval: ${intervalMs / 1000}s)`);
 
-    // Run first cycle after 20 seconds to allow initial startup to settle
+    // Run first cycle after 45 seconds to allow initial staggered startup to settle
     setTimeout(() => {
         runWatchdogCycle(client);
-    }, 20000);
+    }, 45000);
 
     return setInterval(() => {
         runWatchdogCycle(client);

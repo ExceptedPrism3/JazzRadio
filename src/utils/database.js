@@ -8,15 +8,15 @@ if (!fs.existsSync(dataDir)) {
 }
 
 const db = new Database(path.join(dataDir, 'jazz.db'));
+db.pragma('journal_mode = WAL');
 
 // Create the table if it doesn't exist
-const createTable = db.prepare(`
+db.exec(`
     CREATE TABLE IF NOT EXISTS channels (
         guild_id TEXT PRIMARY KEY,
         channel_id TEXT NOT NULL
     )
 `);
-createTable.run();
 
 function addChannel(guildId, channelId) {
     const stmt = db.prepare('INSERT OR REPLACE INTO channels (guild_id, channel_id) VALUES (?, ?)');
