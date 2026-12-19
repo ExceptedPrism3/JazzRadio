@@ -11,15 +11,17 @@
 ![Uptime](https://img.shields.io/badge/Uptime-24%2F7-blue?style=for-the-badge)
 ![Quality](https://img.shields.io/badge/Quality-High_Definition-orange?style=for-the-badge)
 
-**JazzRadio** is a Discord bot dedicated to streaming smooth, high-quality Jazz music 24/7. Built with modern Discord.js and optimized for performance.
+**JazzRadio** is a 24/7 Discord bot dedicated to streaming smooth, high-quality Jazz music. Built with `discord.js` v14 and `@discordjs/voice` (with DAVE E2EE support).
 
 ## 🌟 Features
 
 - **24/7 Streaming**: Continuous smooth Jazz stream.
-- **High Quality Audio**: Uses `sodium-native` for optimal performance.
+- **Shared Audio Pipeline**: Uses a single shared `AudioPlayer` and one FFmpeg (`libopus`) process across all servers for low CPU, RAM, and bandwidth usage.
+- **Resilient Auto-Reconnect & Watchdog**: FFmpeg inline HTTP reconnect flags, a 24/7 voice watchdog supervisor with permission checks and exponential backoff, proper kick/move detection, and SQLite (WAL) persistence across restarts.
 - **Easy Control**: Interactive **Stop Button** 🛑 and slash commands.
-- **Auto Reconnection**: Automatically rejoins if the stream or connection drops.
+- **Owner Telemetry**: Private `/stats` dashboard with per-guild live stream status, restricted to the bot owner.
 - **Custom Status**: Rotates through legendary Jazz artists.
+- **Daily Log Rotation**: Writes dated logs under `logs/` and automatically prunes files older than 14 days.
 
 ## 📁 Project Structure
 
@@ -27,7 +29,7 @@
 JazzRadio/
 ├── .env.example              # Environment variables template
 ├── config.json               # Radio stream URL and rotation configuration
-├── eslint.config.js          # ESLint 9 configuration
+├── eslint.config.js          # ESLint 10 flat configuration
 ├── package.json              # Project metadata, dependencies, and scripts
 ├── scripts/
 │   └── deploy-commands.js    # Slash command registration script
@@ -38,36 +40,36 @@ JazzRadio/
 │   │   ├── info.js
 │   │   ├── ping.js
 │   │   ├── play.js
+│   │   ├── stats.js
 │   │   ├── stop.js
 │   │   ├── uptime.js
 │   │   └── vote.js
 │   ├── events/               # Discord client event handlers
 │   │   ├── interactionCreate.js
 │   │   └── ready.js
-│   └── utils/                # Core utilities (player, database, logger, statusRotator)
+│   └── utils/                # Core utilities
 │       ├── database.js
 │       ├── logger.js
 │       ├── player.js
-│       └── statusRotator.js
+│       ├── statusRotator.js
+│       └── watchdog.js
 ├── data/                     # SQLite database storage (jazz.db)
-└── logs/                     # Application logs (error.log)
+└── logs/                     # Daily rotated log files
 ```
 
 ## 🛠️ Installation
 
 ### Prerequisites
 
-- **Node.js v20.0.0** or higher
-- **npm** (Node Package Manager)
-- **FFmpeg** (Required for audio processing)
+- **Node.js v20.19+** (v22+ recommended)
+- **npm**
+- **FFmpeg** (with `libopus` support recommended)
 
 ### Linux (Ubuntu/Debian) Requirements
 
-If running on Linux, install build tools for cryptographic libraries:
-
 ```bash
 sudo apt-get update
-sudo apt-get install -y build-essential python3 libtool automake autoconf ffmpeg
+sudo apt-get install -y build-essential python3 ffmpeg
 ```
 
 ### Setup Steps
@@ -82,7 +84,7 @@ sudo apt-get install -y build-essential python3 libtool automake autoconf ffmpeg
 2. **Install dependencies:**
 
     ```bash
-    npm install
+    npm ci --omit=dev
     ```
 
 3. **Create a `.env` file:**
@@ -91,7 +93,7 @@ sudo apt-get install -y build-essential python3 libtool automake autoconf ffmpeg
     cp .env.example .env
     ```
 
-    Fill in your `TOKEN` and `CLIENT_ID`.
+    Fill in your `TOKEN`, `CLIENT_ID`, `VOTE_LINK`, and `INVITE_LINK`.
 
 4. **Configure the bot (Optional):**
    Edit `config.json` to customize status messages or the radio stream URL.
@@ -116,11 +118,12 @@ sudo apt-get install -y build-essential python3 libtool automake autoconf ffmpeg
 
 - **/play** - 🎷 Start playing the Jazz stream in your voice channel.
 - **/stop** - 🛑 Stop the radio and leave the channel.
-- **/ping** - 🏓 Check the bot's latency.
+- **/ping** - 🏓 Check WebSocket and roundtrip latency.
 - **/uptime** - ⏰ Check how long the bot has been running.
 - **/info** - ℹ️ Get information about the bot.
 - **/vote** - 📊 Get voting and server invite links.
 - **/help** - ❓ List all available commands.
+- **/stats** - 👑 View detailed bot, system, and per-guild stream telemetry *(Owner only)*.
 
 ## 🤝 Contribution
 
@@ -128,9 +131,9 @@ We welcome contributions! Feel free to fork this project, submit issues, or crea
 
 1. Fork the repository.
 2. Create a new branch (`git checkout -b feature-branch`).
-3. Commit your changes.
-4. Push to the branch.
-5. Create a new Pull Request.
+3. Run `npm run lint` to verify code style.
+4. Commit and push your changes.
+5. Open a Pull Request.
 
 ## 📜 License
 
